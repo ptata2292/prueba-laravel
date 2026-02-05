@@ -1,116 +1,74 @@
-<p align="center">
-    <a href="https://mylisterhub.com" target="_blank">
-        <img src="https://raw.githubusercontent.com/FmTod2/skill-assessment/7ff556c2bb35948c7ee4e23667191ed05d8f88f3/assets/logo.svg" width="75" alt="Logo" style="padding-right: 5px;">
-        <img src="https://raw.githubusercontent.com/FmTod2/skill-assessment/7ff556c2bb35948c7ee4e23667191ed05d8f88f3/assets/company.svg" width="400" alt="MyListerHub" style="padding-bottom: 2px;">
-    </a>
-</p>
+# Laravel Quotes Package Assessment
 
-<p align="center">
-    <a href="https://github.com/FmTod/">Guidelines</a>
-</p>
+This package is a modular solution to fetch, cache, and display quotes from `dummyjson.com`, complying with all assessment requirements.
 
-<p align="center">
-    <a href="https://forms.gle/gSqn6SE3Wa65b3bS7">Questionnaire</a>
-</p>
+## 🚀 Installation & Running (Docker)
 
-<p align="center">
-    <a href="./LEAME.md">Spanish / Español</a>
-</p>
+The easiest way to run the project is using the provided Docker environment, which sets up a fresh Laravel installation and installs this package into it automatically.
 
-# Skill Assessment: Laravel Package & Architecture
+### Prerequisites
+- Docker & Docker Compose
 
-## Objective
+### Steps
+1. Clone the repository:
+   ```bash
+   git clone <repo_url>
+   cd <repo_directory>
+   ```
 
-To assess your ability to design a modular, scalable Laravel package. We are looking for **clean architecture**, **ecosystem familiarity**, **algorithmic problem solving**, and **infrastructure automation**.
+2. Start the environment:
+   ```bash
+   docker-compose up --build
+   ```
+   *This process might take a few minutes the first time as it installs dependencies, creates a Laravel project, builds frontend assets, and serves the app.*
 
-## The Task
+3. Access the Application:
+   - **Frontend UI**: [http://localhost:8080/quotes-ui](http://localhost:8080/quotes-ui)
+   - **API Endpoint**: [http://localhost:8080/api/quotes-package/quotes](http://localhost:8080/api/quotes-package/quotes)
 
-Develop a Laravel package that interacts with the `https://dummyjson.com/quotes` API. The package must serve as a bridge to fetch, cache, and display quotes via a Vue.js UI, while strictly adhering to rate limits.
+## 🧩 Architecture & Features
 
-## Submission Constraints
+### 1. Rate Limiting Strategy
+We implement a robust Rate Limiting mechanism using Laravel's `RateLimiter` facade backed by a Cache driver.
+- **Config**: Limits (e.g., 5 requests per 30s) are defined in `config/quotes.php`.
+- **Implementation**: Before every API request in `QuoteService`, we check `RateLimiter::tooManyAttempts`.
+- **Handling**: If the limit is exceeded, a `RateLimitExceededException` is thrown immediately (no sleeping in the service).
+- **Persistence**: The cache keys persist across requests, ensuring the limit is respected even if the script restarts.
 
-> [!WARNING]
-> **Read Carefully:** Failure to adhere to these constraints will result in immediate disqualification.
-> 1. **Structure:** The repository must contain **only** the Laravel Package code. Do not commit a full Laravel Application.
-> 2. **No AI:** This task must be completed entirely without AI assistants (Copilot, ChatGPT, etc.).
-> 3. **Completeness:** All requirements must be functional within the provided Docker environment.
+### 2. Binary Search & Caching
+- **Storage**: Quotes are stored in the Cache key `quotes_list` as a **flat, numerically indexed array**, sorted by ID.
+- **Retrieval (`getQuote($id)`)**:
+    1. Loads the full list from cache.
+    2. Performs a **Binary Search** implementation (O(log n)) to find the ID.
+    3. If found, returns the quote.
+    4. If not found, fetches it from the API, adds it to the list, resorts the list, updates the cache, and returns the result.
 
-## Requirements
+### 3. Smart Batch Import
+To fill the cache while respecting limits, we provide a console command:
+```bash
+docker-compose exec app php artisan quotes:batch-import 50
+```
+- Iteratively fetches batches of quotes.
+- Captures `RateLimitExceededException`.
+- **Waits/Sleeps** dynamically based on the exception message/window before retrying.
+- Deduplicates quotes before saving to cache.
 
-### 1. Package Architecture
+### 4. Frontend (Vue 3 + TypeScript)
+- A modern SPA built with **Vue 3 (Composition API)** and **TypeScript**.
+- Bundled via **Vite** into `dist/` and published to the host application's `public/vendor/quotes` directory.
+- Features:
+    - Glassmorphism UI design.
+    - Pagination.
+    - Detailed View with Back navigation.
 
-* Follow standard Laravel package conventions (Service Provider, Facades, Config Publishing).
-* **Bonus:** Use of modern ecosystem libraries (e.g., **Saloon** for API integrations) is permitted and encouraged.
+## 🧪 Testing
 
-### 2. API Service & Rate Limiting
+The package includes Unit and Feature tests using **PestPHP**.
 
-* Create a service class to communicate with `https://dummyjson.com/quotes`.
-* **Configuration:** Users must be able to define the `base_url`, `request_limit` (e.g., 5), and `time_window` (e.g., 30 seconds) via a published config file.
-* **Constraint:** The Service **must not** sleep/wait. If the rate limit is exceeded, it must throw a custom `RateLimitExceededException`.
-* **Persistence:** Use a cache driver to store hit counts so limits persist across requests.
-
-### 3. Caching & Algorithmic Constraint
-
-* **Constraint:** You must implement a custom caching strategy for `getQuote(int $id)`.
-* **Storage:** Store fetched quotes in the cache as a **flat PHP array with sequential integer keys (0, 1, 2, ...)**, where each element is a quote object, and the array is **sorted by the quote's `id` property** (e.g., `[{id: 1...}, {id: 5...}]`). Do **not** use the quote ID as the array key.
-* **Retrieval:** When `getQuote($id)` is called:
-    1. Retrieve the full list from the cache.
-    2. **Implement a Binary Search algorithm** to find the quote with the matching ID.
-    3. If found, return it.
-    4. If not found, fetch the quote from the API, insert it into the existing array of cached quotes, re-sort the combined array by `id`, update the cache with this updated array, and return the newly fetched quote.
-
-
-* *Note: We are aware this is not the most efficient PHP strategy. We are testing your ability to implement algorithms and manipulate data structures.*
-
-### 4. Smart Import Command (Problem Solving)
-
-* Create a command: `php artisan quotes:batch-import {count}`.
-* **Goal:** Fetch `{count}` *unique* quotes and store them in the cache.
-* **Logic:**
-    * The command must catch the `RateLimitExceededException` from your service and **sleep/wait** until the window resets, then retry automatically.
-    * It must ensure uniqueness by quote ID: if the API returns a quote whose ID is already present either in the cache or in the set collected during the current command run, discard that quote and keep fetching until `{count}` distinct IDs have been stored (subject to rate limits).
-    * Provide real-time terminal feedback (e.g., "Fetched 5/20... Limit hit, waiting 30s...").
-
-
-
-### 5. Vue.js User Interface
-
-* Build a UI using **Vue.js (Composition API + TypeScript)**.
-* **Features:**
-    * View all quotes (Paginated).
-    * View a single quote by ID (must use the backend Binary Search logic).
-
-
-* **Integration:**
-* Register a web route (e.g., `/quotes-ui`) in the package to serve the SPA.
-* Configure Vite to build assets into a `dist/` folder within the package.
-* Ensure assets can be published to a host app via `vendor:publish`.
-
-
-
-### 6. Infrastructure (Docker)
-
-* **Requirement:** The repository must be clean (package files only), but you must provide a `docker-compose.yml` (and `Dockerfile`) that builds a functional test environment.
-* **The Build Process:**
-    * The container should automatically install a fresh Laravel application.
-    * It should copy your package code into the container.
-    * It should link/install the package into the fresh Laravel app (e.g., using Composer `path` repositories).
-
-
-* **Goal:** The evaluator should be able to clone your repo, run `docker-compose up`, visit `localhost:8080/quotes-ui`, and see the working application without manual installation steps.
-
-### 7. Testing
-
-* **Unit Tests:** Test the Binary Search algorithm in isolation.
-* **Feature Tests:** Test the API endpoints and the Console Command (mocking the API to simulate rate limits).
-* **Tool:** Tests must be written using **PestPHP**.
-
-## Deliverables
-
-1. Public Git Repository Link.
-2. `README.md` with:
-    * Installation guide.
-    * Explanation of your Rate Limiting strategy.
-    * Instructions to run the Docker environment.
-
-Good luck!
+To run tests inside the container:
+```bash
+docker-compose exec app vendor/bin/pest
+# Note: You might need to run this from the package directory if mapped, or setup testbench. 
+# Since the container runs the app, you can run package tests via:
+docker-compose exec app sh -c "cd /var/www/package && composer install && vendor/bin/pest"
+```
